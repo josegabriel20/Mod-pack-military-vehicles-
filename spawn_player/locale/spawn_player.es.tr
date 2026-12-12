@@ -1,0 +1,11 @@
+# textdomain: spawn_player
+Turret Gunner=Artillero de Torreta
+Dummy gunner spawned! Moving to the M1A2C Tank turret.=¡Jugador dummy generado! Dirigiéndose a la torreta del M1A2C Tank.
+Dummy gunner spawned! Waiting for a nearby M1A2C Tank.=¡Jugador dummy generado! Esperando un M1A2C Tank cercano.
+Turret gunner: Mounted top turret and scanning for enemies.=Artillero de torreta: ¡En posición y buscando enemigos!
+Turret gunner: Out of machine gun bullets!=Artillero de torreta: ¡Sin balas de ametralladora!
+Dummy gunner dismissed.=Artillero dummy retirado.
+Removed @1 dummy gunner(s).=Se retiraron @1 artillero(s) dummy.
+Spawn an allied dummy gunner that boards an M1A2C Tank turret and shoots nearby enemies=Genera un jugador dummy aliado que sube a la torreta de un M1A2C Tank y dispara a enemigos cercanos
+Remove all spawned dummy gunners belonging to you=Retira todos los jugadores dummy generados por ti
+Player not found.=Jugador no encontrado.

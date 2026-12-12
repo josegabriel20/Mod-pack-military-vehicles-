@@ -1,0 +1,11 @@
+# textdomain: spawn_player
+Turret Gunner=Turret Gunner
+Dummy gunner spawned! Moving to the M1A2C Tank turret.=Dummy gunner spawned! Moving to the M1A2C Tank turret.
+Dummy gunner spawned! Waiting for a nearby M1A2C Tank.=Dummy gunner spawned! Waiting for a nearby M1A2C Tank.
+Turret gunner: Mounted top turret and scanning for enemies.=Turret gunner: Mounted top turret and scanning for enemies.
+Turret gunner: Out of machine gun bullets!=Turret gunner: Out of machine gun bullets!
+Dummy gunner dismissed.=Dummy gunner dismissed.
+Removed @1 dummy gunner(s).=Removed @1 dummy gunner(s).
+Spawn an allied dummy gunner that boards an M1A2C Tank turret and shoots nearby enemies=Spawn an allied dummy gunner that boards an M1A2C Tank turret and shoots nearby enemies
+Remove all spawned dummy gunners belonging to you=Remove all spawned dummy gunners belonging to you
+Player not found.=Player not found.
