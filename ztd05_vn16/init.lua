@@ -12,7 +12,9 @@ ztd05_vn16.MAX_BULLETS = 500
 ztd05_vn16.MAX_SHELLS = 40
 ztd05_vn16.RETICLE_Y_3P = 0.37
 ztd05_vn16.CHASE_FOV_MULT = 1.18
+ztd05_vn16.MAX_PASSENGERS = 3
 ztd05_vn16.active_drivers = {}
+ztd05_vn16.active_passengers = {}
 
 dofile(modpath .. "/compat.lua")
 dofile(modpath .. "/weapons.lua")
@@ -161,11 +163,15 @@ local function restore_player_visual_size(player)
 	player:set_properties({visual_size = vs})
 end
 
-local function get_chase_offsets(tank)
-	local frac = (tank and tank.chase_frac) or 1.0
-	local back = CHASE_BACK * frac
-	local up = 3.0 + (CHASE_UP - 3.0) * frac
+local function get_chase_offsets_for_frac(frac)
+	local f = frac or 1.0
+	local back = CHASE_BACK * f
+	local up = 3.0 + (CHASE_UP - 3.0) * f
 	return back, up
+end
+
+local function get_chase_offsets(tank)
+	return get_chase_offsets_for_frac(tank and tank.chase_frac)
 end
 
 local function compute_chase_target_frac(pos, look_yaw)
@@ -225,14 +231,16 @@ local function set_mcl_player_attached(player, state)
 	end
 end
 
-local function enforce_mineclonia_camera_state(tank, player)
+local function enforce_mineclonia_camera_state(tank, player, is_passenger)
 	if not tank or not player or not player:is_player() or not ztd05_vn16.is_mineclonia() then
 		return
 	end
 	set_mcl_player_attached(player, true)
 
 	local want_fov, want_mult
-	if tank.scope_active then
+	if is_passenger then
+		want_fov, want_mult = (ztd05_vn16.CHASE_FOV_MULT or 1.18), true
+	elseif tank.scope_active then
 		want_fov, want_mult = 0.32, true
 	elseif tank.chase_cam then
 		want_fov, want_mult = (ztd05_vn16.CHASE_FOV_MULT or 1.18), true
@@ -392,16 +400,35 @@ local function mount_driver(tank, player)
 	ztd05_vn16.play_sound("ztd05_reload", tank.object:get_pos(), 0.7, 20)
 end
 
+local function restore_player_nametag(player)
+	if not player or not player:is_player() then
+		return
+	end
+	local meta = player:get_meta()
+	local raw_nt = meta:get_string("ztd05_orig_nametag")
+	if raw_nt ~= "" and player.set_nametag_attributes then
+		local nt = core.deserialize(raw_nt)
+		if type(nt) == "table" then
+			player:set_nametag_attributes(nt)
+		else
+			player:set_nametag_attributes({text = player:get_player_name()})
+		end
+	end
+	meta:set_string("ztd05_orig_nametag", "")
+end
+
 local function cleanup_player_view(player)
 	if not player or not player:is_player() then
 		return
 	end
 	local pname = player:get_player_name()
 	ztd05_vn16.active_drivers[pname] = nil
+	ztd05_vn16.active_passengers[pname] = nil
 	if player:get_attach() then
 		player:set_detach()
 	end
 	restore_player_visual_size(player)
+	restore_player_nametag(player)
 	player:set_eye_offset({x = 0, y = 0, z = 0}, {x = 0, y = 0, z = 0}, {x = 0, y = 0, z = 0})
 	player:set_fov(0, false, 0)
 	player:hud_set_flags({
@@ -416,6 +443,159 @@ local function cleanup_player_view(player)
 	player:get_meta():set_string("ztd05_in_vehicle", "")
 	ztd05_vn16.remove_hud(player)
 	core.close_formspec(pname, "ztd05_vn16:panel")
+end
+
+local function is_passenger_in_tank(tank, pname)
+	if not tank or not tank.passengers then
+		return false
+	end
+	for i = 1, ztd05_vn16.MAX_PASSENGERS do
+		if tank.passengers[i] == pname then
+			return true, i
+		end
+	end
+	return false
+end
+
+local function find_free_passenger_slot(tank)
+	tank.passengers = tank.passengers or {}
+	for i = 1, ztd05_vn16.MAX_PASSENGERS do
+		if not tank.passengers[i] then
+			return i
+		end
+	end
+	return nil
+end
+
+local function count_passengers(tank)
+	local n = 0
+	if tank and tank.passengers then
+		for i = 1, ztd05_vn16.MAX_PASSENGERS do
+			if tank.passengers[i] then
+				n = n + 1
+			end
+		end
+	end
+	return n
+end
+
+local function mount_passenger(tank, player, slot_idx)
+	local pname = player:get_player_name()
+	if ztd05_vn16.active_drivers[pname] or ztd05_vn16.active_passengers[pname] then
+		return
+	end
+
+	tank.passengers = tank.passengers or {}
+	tank.passenger_chase_frac = tank.passenger_chase_frac or {}
+	tank.passenger_last_back = tank.passenger_last_back or {}
+	tank.passenger_prev_ctrl = tank.passenger_prev_ctrl or {}
+
+	local meta = player:get_meta()
+	local existing = meta:get_string("ztd05_orig_vsize")
+	local parsed_existing = (existing ~= "" and core.deserialize(existing)) or nil
+	if not parsed_existing or (parsed_existing.x or 0) <= 0.05 or (parsed_existing.y or 0) <= 0.05 then
+		local props = player:get_properties()
+		local vs = sanitize_visual_size(props and props.visual_size)
+		meta:set_string("ztd05_orig_vsize", core.serialize(vs))
+	end
+	if meta:get_string("ztd05_orig_nametag") == "" and player.get_nametag_attributes then
+		local nt = player:get_nametag_attributes()
+		if type(nt) == "table" then
+			meta:set_string("ztd05_orig_nametag", core.serialize(nt))
+		else
+			meta:set_string("ztd05_orig_nametag", core.serialize({text = pname}))
+		end
+	end
+
+	tank.passengers[slot_idx] = pname
+	tank.passenger_prev_ctrl[pname] = {sneak = true}
+	ztd05_vn16.active_passengers[pname] = tank
+	meta:set_string("ztd05_in_vehicle", "1")
+
+	if player:get_attach() then
+		player:set_detach()
+	end
+	player:set_attach(tank.object, "", {x = 0, y = 8, z = 0}, {x = 0, y = 0, z = 0}, false)
+	player:set_properties({visual_size = {x = 0, y = 0, z = 0}})
+	if player.set_nametag_attributes then
+		player:set_nametag_attributes({
+			text = " ",
+			color = {a = 0, r = 255, g = 255, b = 255},
+			bgcolor = {a = 0, r = 0, g = 0, b = 0},
+		})
+	end
+	player:hud_set_flags({
+		hotbar = true,
+		wielditem = false,
+		crosshair = false,
+	})
+	set_mcl_player_attached(player, true)
+
+	local tpos = tank.object and tank.object:get_pos()
+	local look_yaw = player:get_look_horizontal() or (tank.object and tank.object:get_yaw()) or 0
+	local pfrac = tpos and compute_chase_target_frac(tpos, look_yaw) or 1.0
+	tank.passenger_chase_frac[pname] = pfrac
+	tank.passenger_last_back[pname] = nil
+	local back, up = get_chase_offsets_for_frac(pfrac)
+	player:set_eye_offset({x = 0, y = up * 10, z = -back * 10}, {x = 0, y = 32, z = -180}, {x = 0, y = 26, z = 140})
+	player:set_fov(ztd05_vn16.CHASE_FOV_MULT, true, 0.15)
+
+	ztd05_vn16.play_sound("ztd05_reload", tank.object:get_pos(), 0.6, 20)
+	core.chat_send_player(pname, S("Entered ZTD-05 / VN16 as passenger (@1/@2). Press Sneak to exit.",
+		count_passengers(tank), ztd05_vn16.MAX_PASSENGERS))
+end
+
+local function eject_passenger(tank, pname, teleport_outside)
+	if not tank or not pname or pname == "" then
+		return
+	end
+	local slot_idx = nil
+	if tank.passengers then
+		for i = 1, ztd05_vn16.MAX_PASSENGERS do
+			if tank.passengers[i] == pname then
+				slot_idx = i
+				tank.passengers[i] = nil
+				break
+			end
+		end
+	end
+	if tank.passenger_chase_frac then tank.passenger_chase_frac[pname] = nil end
+	if tank.passenger_last_back then tank.passenger_last_back[pname] = nil end
+	if tank.passenger_prev_ctrl then tank.passenger_prev_ctrl[pname] = nil end
+	ztd05_vn16.active_passengers[pname] = nil
+
+	local p = core.get_player_by_name(pname)
+	if p and p:is_player() then
+		cleanup_player_view(p)
+		if teleport_outside then
+			local tpos = tank.object and tank.object:get_pos()
+			if tpos then
+				local yaw = tank.object:get_yaw() or 0
+				local side_sign = (slot_idx == 2) and -1 or 1
+				local back_shift = (slot_idx == 3) and -1.8 or 0
+				local fwd = core.yaw_to_dir(yaw)
+				local side_x = math.cos(yaw) * 3.0 * side_sign + fwd.x * back_shift
+				local side_z = math.sin(yaw) * 3.0 * side_sign + fwd.z * back_shift
+				local exit_y = tank.in_water and (tpos.y + 1.25) or (tpos.y + 0.6)
+				p:set_pos({x = tpos.x + side_x, y = exit_y, z = tpos.z + side_z})
+			end
+		end
+	end
+end
+
+local function eject_all_passengers(tank)
+	if not tank or not tank.passengers then
+		return
+	end
+	local to_eject = {}
+	for i = 1, ztd05_vn16.MAX_PASSENGERS do
+		if tank.passengers[i] then
+			table.insert(to_eject, tank.passengers[i])
+		end
+	end
+	for _, pname in ipairs(to_eject) do
+		eject_passenger(tank, pname, true)
+	end
 end
 
 function ztd05_vn16.eject_driver(tank, player)
@@ -1328,10 +1508,18 @@ local function crush_foliage_on_contact(tank, pos, yaw, move_dir, pname, front_r
 	end
 end
 
--- Prevent breaking blocks, placing objects, dropping items, or altering inventory while operating ZTD-05
+-- Prevent breaking blocks, placing objects, dropping items, or altering inventory while inside ZTD-05
+local function is_ztd05_occupant(player)
+	if not player or not player:is_player() then
+		return false
+	end
+	local pname = player:get_player_name()
+	return ztd05_vn16.active_drivers[pname] ~= nil or ztd05_vn16.active_passengers[pname] ~= nil
+end
+
 local orig_node_dig = core.node_dig
 function core.node_dig(pos, node, digger)
-	if digger and digger:is_player() and ztd05_vn16.active_drivers[digger:get_player_name()] then
+	if is_ztd05_occupant(digger) then
 		return
 	end
 	return orig_node_dig(pos, node, digger)
@@ -1339,7 +1527,7 @@ end
 
 local orig_item_place = core.item_place
 function core.item_place(itemstack, placer, pointed_thing, param2)
-	if placer and placer:is_player() and ztd05_vn16.active_drivers[placer:get_player_name()] then
+	if is_ztd05_occupant(placer) then
 		return itemstack, nil
 	end
 	return orig_item_place(itemstack, placer, pointed_thing, param2)
@@ -1347,7 +1535,7 @@ end
 
 local orig_item_place_node = core.item_place_node
 function core.item_place_node(itemstack, placer, pointed_thing, param2, prevent_after_place)
-	if placer and placer:is_player() and ztd05_vn16.active_drivers[placer:get_player_name()] then
+	if is_ztd05_occupant(placer) then
 		return itemstack, nil
 	end
 	return orig_item_place_node(itemstack, placer, pointed_thing, param2, prevent_after_place)
@@ -1355,14 +1543,14 @@ end
 
 local orig_item_drop = core.item_drop
 function core.item_drop(itemstack, dropper, pos)
-	if dropper and dropper:is_player() and ztd05_vn16.active_drivers[dropper:get_player_name()] then
+	if is_ztd05_occupant(dropper) then
 		return itemstack
 	end
 	return orig_item_drop(itemstack, dropper, pos)
 end
 
 core.register_allow_player_inventory_action(function(player, action, inventory, inventory_info)
-	if player and player:is_player() and ztd05_vn16.active_drivers[player:get_player_name()] then
+	if is_ztd05_occupant(player) then
 		return 0
 	end
 end)
@@ -1388,6 +1576,10 @@ core.register_entity("ztd05_vn16:vehicle", {
 	bullets = ztd05_vn16.MAX_BULLETS,
 	shells = ztd05_vn16.MAX_SHELLS,
 	driver_name = "",
+	passengers = nil,
+	passenger_chase_frac = nil,
+	passenger_last_back = nil,
+	passenger_prev_ctrl = nil,
 	active_weapon = "cannon",
 	scope_active = false,
 	chase_cam = false,
@@ -1408,6 +1600,10 @@ core.register_entity("ztd05_vn16:vehicle", {
 	on_activate = function(self, staticdata)
 		self.object:set_acceleration({x = 0, y = -14.0, z = 0})
 		self.object:set_armor_groups({fleshy = 35})
+		self.passengers = {}
+		self.passenger_chase_frac = {}
+		self.passenger_last_back = {}
+		self.passenger_prev_ctrl = {}
 		self.last_cbox = nil
 		apply_tank_cbox(self, DEFAULT_CBOX)
 		self.object:set_properties({
@@ -1439,6 +1635,7 @@ core.register_entity("ztd05_vn16:vehicle", {
 		if self.driver_name ~= "" then
 			ztd05_vn16.eject_driver(self)
 		end
+		eject_all_passengers(self)
 	end,
 
 	on_rightclick = function(self, clicker)
@@ -1446,12 +1643,25 @@ core.register_entity("ztd05_vn16:vehicle", {
 			return
 		end
 		local cname = clicker:get_player_name()
+		if self.driver_name == cname then
+			fire_active_weapon(self, clicker)
+			return
+		end
+		if is_passenger_in_tank(self, cname) then
+			return
+		end
+		if ztd05_vn16.active_drivers[cname] or ztd05_vn16.active_passengers[cname] then
+			return
+		end
 		if self.driver_name == "" then
 			mount_driver(self, clicker)
-		elseif self.driver_name == cname then
-			fire_active_weapon(self, clicker)
 		else
-			core.chat_send_player(cname, S("Vehicle is occupied by another player."))
+			local slot = find_free_passenger_slot(self)
+			if slot then
+				mount_passenger(self, clicker, slot)
+			else
+				core.chat_send_player(cname, S("Vehicle is full (driver + 3 passengers)."))
+			end
 		end
 	end,
 
@@ -1462,7 +1672,7 @@ core.register_entity("ztd05_vn16:vehicle", {
 			local wname = wielded:get_name()
 
 			if puncher:get_player_control().sneak then
-				if self.driver_name ~= "" then
+				if self.driver_name ~= "" or count_passengers(self) > 0 then
 					core.chat_send_player(pname, S("Cannot pick up the vehicle while someone is inside."))
 					return true
 				end
@@ -1539,6 +1749,7 @@ core.register_entity("ztd05_vn16:vehicle", {
 			if self.hp <= 0 then
 				local pos = self.object:get_pos()
 				ztd05_vn16.eject_driver(self)
+				eject_all_passengers(self)
 				if pos then
 					ztd05_vn16.explode(pos, puncher, self.object)
 				end
@@ -1576,6 +1787,41 @@ core.register_entity("ztd05_vn16:vehicle", {
 		end
 
 		self.tree_touch_timer = (self.tree_touch_timer or 0.08) + dtime
+
+		-- Update up to 3 invisible passengers (3P chase camera + Sneak exit) regardless of driver state
+		if self.passengers then
+			for i = 1, ztd05_vn16.MAX_PASSENGERS do
+				local pname = self.passengers[i]
+				if pname then
+					local pobj = core.get_player_by_name(pname)
+					if not pobj or not pobj:is_player() or pobj:get_attach() ~= self.object then
+						eject_passenger(self, pname, false)
+					else
+						local pctrl = pobj:get_player_control()
+						local pprev = (self.passenger_prev_ctrl and self.passenger_prev_ctrl[pname]) or {}
+						if pctrl.sneak and not pprev.sneak then
+							eject_passenger(self, pname, true)
+						else
+							local look_yaw = pobj:get_look_horizontal() or yaw
+							local target_frac = compute_chase_target_frac(pos, look_yaw)
+							local cur_frac = (self.passenger_chase_frac and self.passenger_chase_frac[pname]) or 1.0
+							local cam_blend = (target_frac < cur_frac) and math.min(1, 18.0 * dtime) or math.min(1, 6.0 * dtime)
+							self.passenger_chase_frac = self.passenger_chase_frac or {}
+							self.passenger_chase_frac[pname] = cur_frac + (target_frac - cur_frac) * cam_blend
+							local new_back, new_up = get_chase_offsets_for_frac(self.passenger_chase_frac[pname])
+							self.passenger_last_back = self.passenger_last_back or {}
+							if math.abs(new_back - (self.passenger_last_back[pname] or -999)) > 0.14 then
+								self.passenger_last_back[pname] = new_back
+								pobj:set_eye_offset({x = 0, y = new_up * 10, z = -new_back * 10}, {x = 0, y = 32, z = -180}, {x = 0, y = 26, z = 140})
+							end
+							enforce_mineclonia_camera_state(self, pobj, true)
+							self.passenger_prev_ctrl = self.passenger_prev_ctrl or {}
+							self.passenger_prev_ctrl[pname] = {sneak = pctrl.sneak}
+						end
+					end
+				end
+			end
+		end
 
 		if self.driver_name == "" then
 			apply_tank_cbox(self, DEFAULT_CBOX)
@@ -1910,13 +2156,20 @@ core.register_on_leaveplayer(function(player)
 	if tank then
 		ztd05_vn16.eject_driver(tank, player)
 	end
+	local ptank = ztd05_vn16.active_passengers[pname]
+	if ptank then
+		eject_passenger(ptank, pname, true)
+	end
 end)
 
 core.register_on_dieplayer(function(player)
 	local pname = player:get_player_name()
 	local tank = ztd05_vn16.active_drivers[pname]
+	local ptank = ztd05_vn16.active_passengers[pname]
 	if tank then
 		ztd05_vn16.eject_driver(tank, player)
+	elseif ptank then
+		eject_passenger(ptank, pname, false)
 	else
 		restore_tank_hotbar(player)
 	end
@@ -1926,7 +2179,8 @@ core.register_on_joinplayer(function(player)
 	local meta = player:get_meta()
 	if meta:get_string("ztd05_in_vehicle") == "1"
 			or meta:get_string("ztd05_saved_hotbar") ~= ""
-			or meta:get_string("ztd05_orig_vsize") ~= "" then
+			or meta:get_string("ztd05_orig_vsize") ~= ""
+			or meta:get_string("ztd05_orig_nametag") ~= "" then
 		cleanup_player_view(player)
 	else
 		restore_tank_hotbar(player)
@@ -1954,6 +2208,24 @@ core.register_globalstep(function(dtime)
 			end
 		end
 	end
+	for pname, tank in pairs(ztd05_vn16.active_passengers) do
+		local player = core.get_player_by_name(pname)
+		local valid_tank = tank and tank.object and tank.object:get_pos() ~= nil
+		if not player or not player:is_player() or not valid_tank or player:get_attach() ~= tank.object then
+			if player and player:is_player() then
+				cleanup_player_view(player)
+			else
+				ztd05_vn16.active_passengers[pname] = nil
+			end
+			if tank and tank.passengers then
+				for i = 1, ztd05_vn16.MAX_PASSENGERS do
+					if tank.passengers[i] == pname then
+						tank.passengers[i] = nil
+					end
+				end
+			end
+		end
+	end
 end)
 
 core.register_chatcommand("ztd05", {
@@ -1969,15 +2241,14 @@ core.register_chatcommand("ztd05", {
 	end,
 })
 
--- Guard Mineclonia FOV/sprint modifiers from overriding ZTD-05 camera while driving
+-- Guard Mineclonia FOV/sprint modifiers from overriding ZTD-05 camera while inside
 core.register_on_mods_loaded(function()
 	if mcl_fovapi then
 		for _, fn_name in ipairs({"apply_fov_effects", "update_fov", "apply_fov", "add_modifier", "remove_modifier"}) do
 			local orig = mcl_fovapi[fn_name]
 			if type(orig) == "function" then
 				mcl_fovapi[fn_name] = function(player, ...)
-					if player and player.is_player and player:is_player()
-							and ztd05_vn16.active_drivers[player:get_player_name()] then
+					if player and player.is_player and player:is_player() and is_ztd05_occupant(player) then
 						return
 					end
 					return orig(player, ...)
@@ -1988,8 +2259,7 @@ core.register_on_mods_loaded(function()
 	if mcl_sprint and type(mcl_sprint.set_sprinting) == "function" then
 		local orig_sprint = mcl_sprint.set_sprinting
 		mcl_sprint.set_sprinting = function(player, sprinting, ...)
-			if player and player.is_player and player:is_player()
-					and ztd05_vn16.active_drivers[player:get_player_name()] then
+			if player and player.is_player and player:is_player() and is_ztd05_occupant(player) then
 				return orig_sprint(player, false, ...)
 			end
 			return orig_sprint(player, sprinting, ...)

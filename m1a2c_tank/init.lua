@@ -316,8 +316,8 @@ local function enforce_mineclonia_camera_state(tank, player)
 
 	if seat_mode == "top_mg" and player.get_eye_offset then
 		local _, third = player:get_eye_offset()
-		if not third or math.abs(third.y - 50) > 1 or math.abs(third.z - (-220)) > 1 then
-			player:set_eye_offset({x = 0, y = 23, z = 23}, {x = 0, y = 50, z = -220}, {x = 0, y = 18, z = 120})
+		if not third or math.abs(third.y - 45) > 1 or math.abs(third.z - (-200)) > 1 then
+			player:set_eye_offset({x = 0, y = 23, z = 23}, {x = 0, y = 45, z = -200}, {x = 0, y = 18, z = 120})
 		end
 	end
 
@@ -566,7 +566,7 @@ local function apply_seat_transform(tank, actor, preserve_attach)
 			}, mr, true)
 			actor:set_properties({visual_size = {x = vs.x / tankSize.x, y = vs.y / tankSize.y, z = vs.z / tankSize.z}})
 			if is_player then
-				actor:set_eye_offset({x = 0, y = 23, z = 23}, {x = 0, y = 50, z = -220}, {x = 0, y = 18, z = 120})
+				actor:set_eye_offset({x = 0, y = 23, z = 23}, {x = 0, y = 45, z = -200}, {x = 0, y = 18, z = 120})
 				freeze_turret_player_pose(actor)
 				hide_mcl_wield_entity(actor)
 			elseif actor.set_animation then
@@ -596,7 +596,7 @@ local function apply_seat_transform(tank, actor, preserve_attach)
 			}, {x = 0, y = 0, z = 0}, true)
 			actor:set_properties({visual_size = {x = vs.x / tankSize.x, y = vs.y / tankSize.y, z = vs.z / tankSize.z}})
 			if is_player then
-				actor:set_eye_offset({x = 0, y = 23, z = 23}, {x = 0, y = 50, z = -220}, {x = 0, y = 18, z = 120})
+				actor:set_eye_offset({x = 0, y = 23, z = 23}, {x = 0, y = 45, z = -200}, {x = 0, y = 18, z = 120})
 				freeze_turret_player_pose(actor)
 			elseif actor.set_animation then
 				actor:set_animation({x = 0, y = 0}, 0, 0, false)
@@ -1135,13 +1135,18 @@ local function is_water_node(nodename)
 end
 
 local function check_tank_water(pos)
+	local p_top = {x = pos.x, y = pos.y + 2.10, z = pos.z}
+	local p_half = {x = pos.x, y = pos.y + 1.35, z = pos.z}
 	local p_mid = {x = pos.x, y = pos.y + 0.6, z = pos.z}
 	local p_low = {x = pos.x, y = pos.y + 0.1, z = pos.z}
 	local p_under = {x = pos.x, y = pos.y - 0.35, z = pos.z}
-	local in_water = is_water_node(core.get_node(p_mid).name)
+	local flooded = is_water_node(core.get_node(p_half).name)
+		or is_water_node(core.get_node(p_top).name)
+	local in_water = flooded
+		or is_water_node(core.get_node(p_mid).name)
 		or is_water_node(core.get_node(p_low).name)
 	local water_below = is_water_node(core.get_node(p_under).name)
-	return in_water or water_below, water_below
+	return in_water or water_below, water_below, flooded
 end
 
 local function is_tree_node(nodename)
@@ -1917,6 +1922,8 @@ core.register_entity("m1a2c_tank:tank", {
 	gunner_menu_touch_cd = 0,
 	engine_timer = 0,
 	fuel_warn_cd = 0,
+	water_warn_cd = 0,
+	flooded = false,
 	cam_warn_cd = 0,
 	cam_obstruct_time = 0,
 	tree_sound_cd = 0,
@@ -2099,6 +2106,7 @@ core.register_entity("m1a2c_tank:tank", {
 		self.mg_cd = math.max(0, self.mg_cd - dtime)
 		self.top_mg_cd = math.max(0, (self.top_mg_cd or 0) - dtime)
 		self.fuel_warn_cd = math.max(0, self.fuel_warn_cd - dtime)
+		self.water_warn_cd = math.max(0, (self.water_warn_cd or 0) - dtime)
 		self.cam_warn_cd = math.max(0, (self.cam_warn_cd or 0) - dtime)
 		self.tree_sound_cd = math.max(0, (self.tree_sound_cd or 0) - dtime)
 		self.menu_touch_cd = math.max(0, (self.menu_touch_cd or 0) - dtime)
@@ -2110,7 +2118,9 @@ core.register_entity("m1a2c_tank:tank", {
 		end
 
 		local top_mg_obj = ensure_top_mg(self)
-		local in_water, water_below = check_tank_water(pos)
+		local in_water, water_below, flooded = check_tank_water(pos)
+		local prev_flooded = (self.flooded == true)
+		self.flooded = flooded
 		self.tree_touch_timer = (self.tree_touch_timer or 0.08) + dtime
 
 		-- Validate Driver slot (inside hull)
@@ -2343,7 +2353,7 @@ core.register_entity("m1a2c_tank:tank", {
 			end
 		end
 
-		-- Improved Mobility: M1A2C Tank hull steers & moves toward controller's look/aim yaw
+		-- Improved Mobility: M1A2C Tank hull steers & moves toward controller's look/aim yaw (engine shuts off if flooded)
 		local phys = controller:get_physics_override()
 		local base_player_speed = 4.0 * ((phys and phys.speed) or 1.0)
 		local tank_speed = base_player_speed * 3.0
@@ -2352,16 +2362,28 @@ core.register_entity("m1a2c_tank:tank", {
 		end
 
 		local aim_yaw = controller:get_look_horizontal() or yaw
-		local angle_diff = ((aim_yaw - yaw + math.pi) % (2 * math.pi)) - math.pi
-		local max_turn = (in_water and 5.0 or 10.5) * dtime
-		if math.abs(angle_diff) <= max_turn then
-			yaw = aim_yaw
-		elseif angle_diff > 0 then
-			yaw = yaw + max_turn
+		if self.flooded then
+			if not prev_flooded then
+				m1a2c_tank.play_sound("m1a2c_click", pos, 0.9, 24)
+				self.water_warn_cd = 4.0
+				core.chat_send_player(ctrl_name, core.colorize("#FF453A", S("Engine flooded! Tank stopped in deep water.")))
+				m1a2c_tank.update_hud(self, controller)
+				if has_driver and has_gunner and self.gunner_is_player then
+					m1a2c_tank.update_hud(self, gunner)
+				end
+			end
 		else
-			yaw = yaw - max_turn
+			local angle_diff = ((aim_yaw - yaw + math.pi) % (2 * math.pi)) - math.pi
+			local max_turn = (in_water and 5.0 or 10.5) * dtime
+			if math.abs(angle_diff) <= max_turn then
+				yaw = aim_yaw
+			elseif angle_diff > 0 then
+				yaw = yaw + max_turn
+			else
+				yaw = yaw - max_turn
+			end
+			self.object:set_yaw(yaw)
 		end
-		self.object:set_yaw(yaw)
 
 		-- Independent 360 top MG rotation ONLY when 2 occupants are aboard; main turret & cannon stay locked 1:1 with hull
 		if independent_top_mg and has_gunner then
@@ -2405,7 +2427,19 @@ core.register_entity("m1a2c_tank:tank", {
 		local moving = false
 		local on_tree = has_tree_under_tank(pos, aim_yaw, ctrl_name, safe_front_z)
 
-		if move_len > 0 then
+		if self.flooded then
+			self.move_time = 0
+			local brake = math.max(0, 1 - 12.0 * dtime)
+			local bx = cur_vel.x * brake
+			local bz = cur_vel.z * brake
+			if math.abs(bx) < 0.08 then bx = 0 end
+			if math.abs(bz) < 0.08 then bz = 0 end
+			self.object:set_velocity({x = bx, y = vy, z = bz})
+			if move_len > 0 and (self.water_warn_cd or 0) <= 0 then
+				self.water_warn_cd = 4.0
+				core.chat_send_player(ctrl_name, core.colorize("#FF453A", S("Engine flooded! You cannot drive this tank in deep water.")))
+			end
+		elseif move_len > 0 then
 			self.move_time = (self.move_time or 0) + dtime
 			if self.fuel > 0 then
 				local move_dir = {x = move_vec.x / move_len, y = 0, z = move_vec.z / move_len}

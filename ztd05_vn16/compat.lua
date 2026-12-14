@@ -154,13 +154,14 @@ function ztd05_vn16.play_sound(spec, pos, gain, max_hear_distance)
 	}, true)
 end
 
--- Check if a player is currently inside the armored ZTD-05 / VN16 hull
+-- Check if a player is currently inside the armored ZTD-05 / VN16 hull (driver or passenger)
 function ztd05_vn16.is_player_protected(player)
 	if not player or not player:is_player() then
 		return false
 	end
 	local pname = player:get_player_name()
-	return ztd05_vn16.active_drivers and ztd05_vn16.active_drivers[pname] ~= nil
+	return (ztd05_vn16.active_drivers and ztd05_vn16.active_drivers[pname] ~= nil)
+		or (ztd05_vn16.active_passengers and ztd05_vn16.active_passengers[pname] ~= nil)
 end
 
 local function is_node_indestructible(node_name, def, pos, attacker_name)

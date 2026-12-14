@@ -262,9 +262,14 @@ function m1a2c_tank.update_hud(tank, player)
 		weapon_label .. "   |   " .. scope_label)
 	player:hud_change(handles.weapon_text, "number", is_inside and 0x9BFF8C or 0xFF9F43)
 
-	player:hud_change(handles.top_status, "text",
-		S("ARMOR: @1/@2", math.floor(tank.hp), m1a2c_tank.MAX_HP) .. "   |   " .. seat_label)
-	player:hud_change(handles.top_status, "number", is_inside and 0xA8F0A0 or 0xFF5544)
+	local top_txt = S("ARMOR: @1/@2", math.floor(tank.hp), m1a2c_tank.MAX_HP) .. "   |   " .. seat_label
+	local top_col = is_inside and 0xA8F0A0 or 0xFF5544
+	if tank.flooded then
+		top_txt = S("ARMOR: @1/@2", math.floor(tank.hp), m1a2c_tank.MAX_HP) .. "   |   " .. S("ENGINE: OFF (Flooded in Water!)")
+		top_col = 0xFF453A
+	end
+	player:hud_change(handles.top_status, "text", top_txt)
+	player:hud_change(handles.top_status, "number", top_col)
 
 	player:hud_change(handles.controls_text, "text", controls_hint)
 

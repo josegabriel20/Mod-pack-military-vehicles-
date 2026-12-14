@@ -64,3 +64,6 @@ A gunner climbed onto the top machine gun! It now rotates 360° independently.=�
 Top turret is already occupied!=¡La torreta superior ya está ocupada!
 Driver seat inside the tank is already occupied!=¡El asiento del conductor dentro del tanque ya está ocupado!
 Tank is full (driver and top gunner seats occupied).=El tanque está lleno (asientos de conductor y torreta ocupados).
+Engine flooded! Tank stopped in deep water.=¡Motor inundado! El tanque se apagó y detuvo en el agua.
+Engine flooded! You cannot drive this tank in deep water.=¡Motor inundado! No se puede manejar este tanque dentro del agua.
+ENGINE: OFF (Flooded in Water!)=MOTOR: APAGADO (¡Inundado en el agua!)

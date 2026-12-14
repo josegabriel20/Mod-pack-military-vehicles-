@@ -86,7 +86,7 @@ core.register_entity("ztd05_vn16:shell_entity", {
 					local obj = pointed.ref
 					if obj ~= self.object and obj ~= self.tank_ref and not is_shell_entity(obj) then
 						local skip = false
-						if obj:is_player() and obj:get_player_name() == self.shooter_name then
+						if obj:is_player() and (obj:get_player_name() == self.shooter_name or (self.tank_ref and obj:get_attach() == self.tank_ref)) then
 							skip = true
 						end
 						if not skip then
@@ -189,7 +189,7 @@ function ztd05_vn16.compute_3p_aim(tank, driver)
 			end
 		elseif pointed.type == "object" and pointed.ref then
 			local obj = pointed.ref
-			if obj ~= tank.object and obj ~= driver and not is_shell_entity(obj) then
+			if obj ~= tank.object and obj ~= driver and not (obj:is_player() and obj:get_attach() == tank.object) and not is_shell_entity(obj) then
 				local pt = pointed.intersection_point or obj:get_pos() or cam_end
 				if vector.dot(vector.subtract(pt, muzzle), dir) > 0.25 then
 					aim_pt = pt
@@ -331,7 +331,7 @@ function ztd05_vn16.fire_cannon(tank, driver)
 			end
 		elseif pointed.type == "object" and pointed.ref then
 			local obj = pointed.ref
-			if obj ~= tank.object and obj ~= driver and not is_shell_entity(obj) then
+			if obj ~= tank.object and obj ~= driver and not (obj:is_player() and obj:get_attach() == tank.object) and not is_shell_entity(obj) then
 				local pt = pointed.intersection_point or obj:get_pos() or aim_end
 				if vector.dot(vector.subtract(pt, muzzle), dir) > 0.3 then
 					target_pt = pt
@@ -412,7 +412,7 @@ function ztd05_vn16.fire_machine_gun(tank, driver)
 				end
 			elseif pointed.type == "object" and pointed.ref then
 				local obj = pointed.ref
-				local skip = (obj == tank.object) or (obj == driver) or is_shell_entity(obj)
+				local skip = (obj == tank.object) or (obj == driver) or (obj:is_player() and obj:get_attach() == tank.object) or is_shell_entity(obj)
 				if not skip then
 					local pt = pointed.intersection_point or obj:get_pos() or chase_end
 					if vector.dot(vector.subtract(pt, visual_muzzle), dir) > 0.2 then
@@ -437,7 +437,7 @@ function ztd05_vn16.fire_machine_gun(tank, driver)
 				end
 			elseif pointed.type == "object" and pointed.ref then
 				local obj = pointed.ref
-				local skip = (obj == tank.object) or (obj == driver) or is_shell_entity(obj)
+				local skip = (obj == tank.object) or (obj == driver) or (obj:is_player() and obj:get_attach() == tank.object) or is_shell_entity(obj)
 				if not skip then
 					hit_pos = pointed.intersection_point or obj:get_pos() or muzzle_end
 					if not (obj:is_player() and ztd05_vn16.is_player_protected(obj)) then
@@ -462,7 +462,7 @@ function ztd05_vn16.fire_machine_gun(tank, driver)
 				end
 			elseif pointed.type == "object" and pointed.ref then
 				local obj = pointed.ref
-				local skip = (obj == tank.object) or (obj == driver) or is_shell_entity(obj)
+				local skip = (obj == tank.object) or (obj == driver) or (obj:is_player() and obj:get_attach() == tank.object) or is_shell_entity(obj)
 				if not skip then
 					hit_pos = pointed.intersection_point or obj:get_pos() or end_pos
 					if not (obj:is_player() and ztd05_vn16.is_player_protected(obj)) then

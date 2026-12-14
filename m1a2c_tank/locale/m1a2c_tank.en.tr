@@ -64,3 +64,6 @@ A gunner climbed onto the top machine gun! It now rotates 360° independently.=A
 Top turret is already occupied!=Top turret is already occupied!
 Driver seat inside the tank is already occupied!=Driver seat inside the tank is already occupied!
 Tank is full (driver and top gunner seats occupied).=Tank is full (driver and top gunner seats occupied).
+Engine flooded! Tank stopped in deep water.=Engine flooded! Tank stopped in deep water.
+Engine flooded! You cannot drive this tank in deep water.=Engine flooded! You cannot drive this tank in deep water.
+ENGINE: OFF (Flooded in Water!)=ENGINE: OFF (Flooded in Water!)
