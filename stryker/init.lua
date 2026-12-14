@@ -1578,6 +1578,7 @@ core.register_entity("stryker:vehicle", {
 				self.fuel = data.fuel or stryker.MAX_FUEL
 				self.bullets = data.bullets or stryker.MAX_BULLETS
 				self.grenades = data.grenades or stryker.MAX_GRENADES
+				self.gl_mode = (data.gl_mode == "smoke") and "smoke" or "hedp"
 			end
 		end
 		self.object:set_hp(self.hp)
@@ -1594,6 +1595,7 @@ core.register_entity("stryker:vehicle", {
 			fuel = self.fuel,
 			bullets = self.bullets,
 			grenades = self.grenades,
+			gl_mode = self.gl_mode,
 		})
 	end,
 
@@ -2180,6 +2182,9 @@ core.register_on_player_receive_fields(function(player, formname, fields)
 			stryker.show_control_panel(veh, player)
 		elseif fields.btn_weapon then
 			stryker.toggle_weapon(veh, player)
+			stryker.show_control_panel(veh, player)
+		elseif fields.btn_gl_mode then
+			stryker.toggle_grenade_mode(veh, player)
 			stryker.show_control_panel(veh, player)
 		elseif fields.btn_bullets then
 			try_rearm_bullets_from_inv(veh, player)

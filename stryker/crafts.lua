@@ -1,5 +1,5 @@
 -- stryker/crafts.lua
--- Craftable items, 4x4 Military Vehicle Bench recipe for Stryker 8x8, and RWS ordnance recipes
+-- Craftable items, 4x4 Military Vehicle Bench recipe for Stryker 8x8, RWS ordnance recipes, and M18 Smoke Grenade
 
 local S = core.get_translator("stryker")
 
@@ -62,6 +62,126 @@ core.register_craftitem("stryker:grenade_box", {
 		S("Explosive 40mm belts for the Stryker Mk19 automatic grenade launcher."),
 	inventory_image = "stryker_grenade_box.png",
 	stack_max = 32,
+})
+
+-- =========================================================================
+-- M18 Smoke Grenade (Throwable & Craftable in 4x4 Military Vehicle Bench)
+-- =========================================================================
+
+local function spawn_smoke_cloud(pos)
+	if stryker.spawn_smoke_cloud then
+		stryker.spawn_smoke_cloud(pos)
+		return
+	end
+	local origin = vector.new(pos)
+	stryker.play_sound("stryker_click", origin, 0.9, 28)
+	for wave = 0, 7 do
+		core.after(wave * 2.0, function()
+			core.add_particlespawner({
+				amount = 28,
+				time = 2.0,
+				minpos = {x = origin.x - 1.6, y = origin.y + 0.1, z = origin.z - 1.6},
+				maxpos = {x = origin.x + 1.6, y = origin.y + 1.2, z = origin.z + 1.6},
+				minvel = {x = -0.85, y = 0.35, z = -0.85},
+				maxvel = {x = 0.85, y = 1.35, z = 0.85},
+				minacc = {x = -0.1, y = 0.05, z = -0.1},
+				maxacc = {x = 0.1, y = 0.25, z = 0.1},
+				minexptime = 2.8,
+				maxexptime = 4.5,
+				minsize = 6.5,
+				maxsize = 11.5,
+				texture = "stryker_smoke_particle.png",
+			})
+		end)
+	end
+end
+
+core.register_entity("stryker:smoke_grenade_entity", {
+	initial_properties = {
+		physical = true,
+		collide_with_objects = false,
+		pointable = false,
+		visual = "sprite",
+		textures = {"stryker_smoke_grenade.png"},
+		visual_size = {x = 0.55, y = 0.55},
+		collisionbox = {-0.15, -0.15, -0.15, 0.15, 0.15, 0.15},
+	},
+
+	age = 0,
+	detonated = false,
+
+	on_activate = function(self)
+		self.object:set_armor_groups({immortal = 1})
+		self.object:set_acceleration({x = 0, y = -9.8, z = 0})
+	end,
+
+	on_step = function(self, dtime)
+		self.age = self.age + dtime
+		local pos = self.object:get_pos()
+		if not pos then
+			return
+		end
+
+		-- Apply ground friction when resting on a block
+		local vel = self.object:get_velocity() or {x = 0, y = 0, z = 0}
+		local below = core.get_node_or_nil({x = pos.x, y = pos.y - 0.25, z = pos.z})
+		local bdef = below and core.registered_nodes[below.name]
+		if bdef and bdef.walkable then
+			self.object:set_velocity({
+				x = vel.x * math.max(0, 1 - 6.0 * dtime),
+				y = vel.y,
+				z = vel.z * math.max(0, 1 - 6.0 * dtime),
+			})
+		end
+
+		-- Fuse time: 2.2 seconds before releasing smoke screen
+		if not self.detonated and self.age >= 2.2 then
+			self.detonated = true
+			spawn_smoke_cloud(pos)
+			self.object:remove()
+		end
+	end,
+})
+
+local function throw_smoke_grenade(itemstack, user)
+	if not user or not user:is_player() then
+		return itemstack
+	end
+	local pos = user:get_pos()
+	local props = user:get_properties()
+	local eye_h = (props and props.eye_height) or 1.47
+	local dir = user:get_look_dir()
+	local spawn_pos = {
+		x = pos.x + dir.x * 0.8,
+		y = pos.y + eye_h + dir.y * 0.5,
+		z = pos.z + dir.z * 0.8,
+	}
+
+	local obj = core.add_entity(spawn_pos, "stryker:smoke_grenade_entity")
+	if obj then
+		obj:set_velocity({
+			x = dir.x * 16,
+			y = dir.y * 16 + 3.2,
+			z = dir.z * 16,
+		})
+		stryker.play_sound("stryker_click", spawn_pos, 0.8, 16)
+		if not (core.is_creative_enabled and core.is_creative_enabled(user:get_player_name())) then
+			itemstack:take_item()
+		end
+	end
+	return itemstack
+end
+
+core.register_craftitem("stryker:smoke_grenade", {
+	description = S("M18 Smoke Grenade") .. "\n" ..
+		S("Throwable tactical smoke canister. Creates a dense smoke screen for cover."),
+	inventory_image = "stryker_smoke_grenade.png",
+	stack_max = 16,
+	on_use = throw_smoke_grenade,
+	on_secondary_use = throw_smoke_grenade,
+	on_place = function(itemstack, placer)
+		return throw_smoke_grenade(itemstack, placer)
+	end,
 })
 
 core.register_on_mods_loaded(function()
@@ -171,7 +291,7 @@ core.register_on_mods_loaded(function()
 		})
 	end
 
-	-- Register Stryker 8x8 EXCLUSIVELY on the 4x4 Military Vehicle Workbench!
+	-- Register Stryker 8x8 & M18 Smoke Grenades on the 4x4 Military Vehicle Workbench!
 	if military_vehicle_bench and military_vehicle_bench.register_recipe and metal_ingot and metal_block then
 		military_vehicle_bench.register_recipe({
 			output = "stryker:vehicle",
@@ -201,6 +321,27 @@ core.register_on_mods_loaded(function()
 					{metal_ingot, gunpowder_or_tnt, gunpowder_or_tnt, metal_ingot},
 					{metal_ingot, gunpowder_or_tnt, gunpowder_or_tnt, metal_ingot},
 					{metal_ingot, metal_ingot, metal_ingot, metal_ingot},
+				},
+			})
+		end
+
+		local coal = stryker.resolve_item({
+			"mcl_core:coal_lump", "default:coal_lump", "supavoxel:coal_lump", "group:coal",
+		}) or stryker.find_item_by_patterns({"coal_lump", ":coal"}, {"block", "ore", "stone", "deepslate", "torch"})
+		local dye_or_sand = stryker.resolve_item({
+			"group:dye", "mcl_dye:white", "dye:white", "group:sand", "mcl_core:sand", "default:sand",
+		}) or coal
+
+		if coal then
+			local core_charge = gunpowder_or_tnt or coal
+			military_vehicle_bench.register_recipe({
+				output = "stryker:smoke_grenade 4",
+				label = S("M18 Smoke Grenades x4 (4x4 Bench)"),
+				recipe = {
+					{"", metal_ingot, metal_ingot, ""},
+					{metal_ingot, dye_or_sand, dye_or_sand, metal_ingot},
+					{metal_ingot, core_charge, coal, metal_ingot},
+					{"", metal_ingot, metal_ingot, ""},
 				},
 			})
 		end

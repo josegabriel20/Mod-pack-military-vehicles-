@@ -25,12 +25,70 @@ stryker.BONE_POS = {
 	},
 }
 
+function stryker.get_gl_mode(veh)
+	return (veh and veh.gl_mode == "smoke") and "smoke" or "hedp"
+end
+
+function stryker.toggle_grenade_mode(veh, player)
+	if not veh or not player or stryker.get_actor_role(veh, player) ~= "gunner" then
+		return
+	end
+	veh.gl_mode = (stryker.get_gl_mode(veh) == "smoke") and "hedp" or "smoke"
+	stryker.play_sound("stryker_click", veh.object:get_pos(), 0.8, 16)
+	if stryker.update_hud then
+		stryker.update_hud(veh, player)
+	end
+end
+
+function stryker.spawn_smoke_cloud(pos)
+	if not pos then
+		return
+	end
+	local origin = vector.new(pos)
+	stryker.play_sound("stryker_click", origin, 0.9, 28)
+
+	-- Burst waves over 16 seconds to create a dense tactical smoke screen
+	for wave = 0, 7 do
+		core.after(wave * 2.0, function()
+			core.add_particlespawner({
+				amount = 28,
+				time = 2.0,
+				minpos = {x = origin.x - 1.6, y = origin.y + 0.1, z = origin.z - 1.6},
+				maxpos = {x = origin.x + 1.6, y = origin.y + 1.2, z = origin.z + 1.6},
+				minvel = {x = -0.85, y = 0.35, z = -0.85},
+				maxvel = {x = 0.85, y = 1.35, z = 0.85},
+				minacc = {x = -0.1, y = 0.05, z = -0.1},
+				maxacc = {x = 0.1, y = 0.25, z = 0.1},
+				minexptime = 2.8,
+				maxexptime = 4.5,
+				minsize = 6.5,
+				maxsize = 11.5,
+				texture = "stryker_smoke_particle.png",
+			})
+		end)
+	end
+end
+
 local function is_grenade_entity(obj)
 	local ent = obj and obj.get_luaentity and obj:get_luaentity()
 	return ent and ent.name == "stryker:grenade_entity"
 end
 
--- 40mm HEDP Grenade Entity (arcing projectile with clean raycast impact sweep)
+local function detonate_grenade_at(ent, hit_pt)
+	if not hit_pt then
+		return
+	end
+	if ent.is_smoke then
+		if stryker.spawn_smoke_cloud then
+			stryker.spawn_smoke_cloud(hit_pt)
+		end
+	else
+		local shooter = core.get_player_by_name(ent.shooter_name)
+		stryker.explode(hit_pt, shooter, ent.veh_ref, 3.6, 6.8, 55)
+	end
+end
+
+-- 40mm HEDP / Smoke Grenade Entity (arcing projectile with clean raycast impact sweep)
 core.register_entity("stryker:grenade_entity", {
 	initial_properties = {
 		physical = false,
@@ -45,6 +103,7 @@ core.register_entity("stryker:grenade_entity", {
 
 	shooter_name = "",
 	veh_ref = nil,
+	is_smoke = false,
 	age = 0,
 	last_pos = nil,
 
@@ -89,8 +148,7 @@ core.register_entity("stryker:grenade_entity", {
 					local def = node and core.registered_nodes[node.name]
 					if def and (def.walkable or def.liquidtype ~= "none") then
 						local hit = pointed.intersection_point or pos
-						local shooter = core.get_player_by_name(self.shooter_name)
-						stryker.explode(hit, shooter, self.veh_ref, 3.6, 6.8, 55)
+						detonate_grenade_at(self, hit)
 						self.object:remove()
 						return
 					end
@@ -105,8 +163,7 @@ core.register_entity("stryker:grenade_entity", {
 						end
 						if not skip then
 							local hit = pointed.intersection_point or pos
-							local shooter = core.get_player_by_name(self.shooter_name)
-							stryker.explode(hit, shooter, self.veh_ref, 3.6, 6.8, 55)
+							detonate_grenade_at(self, hit)
 							self.object:remove()
 							return
 						end
@@ -118,8 +175,7 @@ core.register_entity("stryker:grenade_entity", {
 		local cur_node = core.get_node_or_nil(pos)
 		local cur_def = cur_node and core.registered_nodes[cur_node.name]
 		if cur_def and (cur_def.walkable or cur_def.liquidtype ~= "none") then
-			local shooter = core.get_player_by_name(self.shooter_name)
-			stryker.explode(self.last_pos or pos, shooter, self.veh_ref, 3.6, 6.8, 55)
+			detonate_grenade_at(self, self.last_pos or pos)
 			self.object:remove()
 			return
 		end
@@ -444,7 +500,7 @@ function stryker.compute_3p_aim(veh, actor)
 	}
 end
 
--- Fire 40mm Automatic Grenade Launcher from gun->muzzle_gl
+-- Fire 40mm Automatic Grenade Launcher from gun->muzzle_gl (HEDP or SMOKE)
 function stryker.fire_gl(veh, shooter)
 	if not veh or not shooter or stryker.get_actor_role(veh, shooter) ~= "gunner" then
 		return
@@ -462,6 +518,7 @@ function stryker.fire_gl(veh, shooter)
 	local muzzle = stryker.get_muzzle_world_pos(veh, "gl") or veh.object:get_pos()
 	local dir = stryker.get_aim_dir(veh, shooter)
 	local cam_pos = stryker.get_camera_eye_pos(veh, shooter)
+	local smoke_mode = (stryker.get_gl_mode(veh) == "smoke")
 
 	-- Muzzle flash + smoke at muzzle_gl
 	core.add_particlespawner({
@@ -499,7 +556,11 @@ function stryker.fire_gl(veh, shooter)
 	local muzzle_node = core.get_node_or_nil(muzzle)
 	local muzzle_def = muzzle_node and core.registered_nodes[muzzle_node.name]
 	if muzzle_def and muzzle_def.walkable then
-		stryker.explode(muzzle, shooter, veh.object, 3.6, 6.8, 55)
+		if smoke_mode and stryker.spawn_smoke_cloud then
+			stryker.spawn_smoke_cloud(muzzle)
+		else
+			stryker.explode(muzzle, shooter, veh.object, 3.6, 6.8, 55)
+		end
 		return
 	end
 
@@ -551,7 +612,11 @@ function stryker.fire_gl(veh, shooter)
 		local ent = gren:get_luaentity()
 		ent.shooter_name = shooter:get_player_name()
 		ent.veh_ref = veh.object
+		ent.is_smoke = smoke_mode
 		ent.last_pos = vector.new(muzzle)
+		if smoke_mode then
+			gren:set_properties({textures = {"stryker_smoke_grenade.png"}, visual_size = {x = 0.55, y = 0.55}})
+		end
 		gren:set_velocity(vel)
 		gren:set_acceleration({x = 0, y = -5.2, z = 0})
 		gren:set_yaw(shooter:get_look_horizontal() or stryker.get_turret_world_yaw(veh))

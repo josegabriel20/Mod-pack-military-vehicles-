@@ -277,8 +277,11 @@ function stryker.update_hud(veh, player)
 		local weapon_label = (veh.gunner_weapon == "gl")
 			and S("WEAPON: 40mm GRENADE LAUNCHER")
 			or S("WEAPON: .50 CAL RWS MG")
+		local gl_mode_label = (stryker.get_gl_mode(veh) == "smoke")
+			and S("40mm TYPE: SMOKE")
+			or S("40mm TYPE: HEDP")
 		local scope_label = scope_active and S("SCOPE: ON (Zoom)") or S("SCOPE: OFF")
-		player:hud_change(handles.weapon_text, "text", weapon_label .. "   |   " .. scope_label)
+		player:hud_change(handles.weapon_text, "text", weapon_label .. "   |   " .. gl_mode_label .. "   |   " .. scope_label)
 		player:hud_change(handles.bullets_text, "text", S("BULLETS: @1/@2", veh.bullets, stryker.MAX_BULLETS))
 		player:hud_change(handles.grenades_text, "text", S("40mm: @1/@2", veh.grenades, stryker.MAX_GRENADES))
 	end
@@ -351,6 +354,7 @@ function stryker.show_control_panel(veh, player)
 	if not veh or not player or not player:is_player() then
 		return
 	end
+
 	local pname = player:get_player_name()
 	local role, p_idx = stryker.get_actor_role(veh, player)
 	if not role then
@@ -386,8 +390,11 @@ function stryker.show_control_panel(veh, player)
 		local weapon_line = (veh.gunner_weapon == "gl")
 			and S("WEAPON: 40mm GRENADE LAUNCHER")
 			or S("WEAPON: .50 CAL RWS MG")
+		local gl_btn_txt = (stryker.get_gl_mode(veh) == "smoke")
+			and S("40mm Mode: Smoke")
+			or S("40mm Mode: Explosive")
 
-		table.insert(fs, "size[10.8,8.8]")
+		table.insert(fs, "size[10.8,9.8]")
 		table.insert(fs, "bgcolor[#161914EE;true]")
 		table.insert(fs, "box[0,0;10.8,0.95;#35402AFF]")
 		table.insert(fs, string.format("label[0.4,0.48;%s]", F(S("Stryker RWS Gunner Control Panel"))))
@@ -402,14 +409,15 @@ function stryker.show_control_panel(veh, player)
 
 		table.insert(fs, string.format("button[0.4,3.45;4.8,0.9;btn_scope;%s]", F(S("Toggle Telescopic Sight"))))
 		table.insert(fs, string.format("button[5.6,3.45;4.8,0.9;btn_weapon;%s]", F(S("Switch: .50 MG / 40mm GL"))))
-		table.insert(fs, string.format("button[0.4,4.55;4.8,0.9;btn_cam;%s]", F(cam_btn)))
-		table.insert(fs, string.format("button[5.6,4.55;4.8,0.9;btn_exit;%s]", F(S("Exit Vehicle (Sneak)"))))
+		table.insert(fs, string.format("button[0.4,4.55;4.8,0.9;btn_gl_mode;%s]", F(gl_btn_txt)))
+		table.insert(fs, string.format("button[5.6,4.55;4.8,0.9;btn_cam;%s]", F(cam_btn)))
+		table.insert(fs, string.format("button[0.4,5.65;10.0,0.9;btn_exit;%s]", F(S("Exit Vehicle (Sneak)"))))
 
 		-- Gunner Resupply: Ammo ONLY (NO Fuel button allowed!)
-		table.insert(fs, "box[0.4,5.75;10.0,1.4;#242820FF]")
-		table.insert(fs, string.format("button[0.65,6.05;4.6,0.85;btn_bullets;%s]", F(S("Reload .50 Bullets (+100)"))))
-		table.insert(fs, string.format("button[5.55,6.05;4.6,0.85;btn_grenades;%s]", F(S("Load 40mm Grenades (+8)"))))
-		table.insert(fs, string.format("button[3.2,7.45;4.4,0.85;btn_close;%s]", F(S("Close Panel"))))
+		table.insert(fs, "box[0.4,6.80;10.0,1.4;#242820FF]")
+		table.insert(fs, string.format("button[0.65,7.10;4.6,0.85;btn_bullets;%s]", F(S("Reload .50 Bullets (+100)"))))
+		table.insert(fs, string.format("button[5.55,7.10;4.6,0.85;btn_grenades;%s]", F(S("Load 40mm Grenades (+8)"))))
+		table.insert(fs, string.format("button[3.2,8.45;4.4,0.85;btn_close;%s]", F(S("Close Panel"))))
 	else
 		-- Passenger Menu: 3P Chase Camera only & Exit ONLY
 		table.insert(fs, "size[9.6,5.8]")
